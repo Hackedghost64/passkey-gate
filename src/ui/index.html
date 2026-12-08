@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>PC Passkey Gate</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --card: #131823;
+      --border: #232b3b;
+      --text: #eef2f7;
+      --muted: #93a1b8;
+      --accent: #4f8cff;
+      --accent-hover: #3b78eb;
+      --ok: #22c55e;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+      gap: 12px;
+    }
+    h1 { font-size: 1.25rem; margin: 0; font-weight: 700; }
+    .pill {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill.ok { border-color: rgba(34,197,94,0.45); color: #86efac; }
+    .pill.warn { border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card h2 {
+      font-size: 1rem;
+      margin: 0 0 6px;
+    }
+    .muted { color: var(--muted); font-size: 0.9rem; margin: 0 0 12px; }
+    .code-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #0d121c;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: #93c5fd;
+      margin: 8px 0 12px;
+    }
+    .summary {
+      background: #0d121c;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      word-break: break-word;
+      white-space: pre-wrap;
+      margin: 10px 0 14px;
+    }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input, textarea {
+      width: 100%;
+      background: #0d121c;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 0.95rem;
+      margin-bottom: 12px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      border-color: transparent;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      flex: 1;
+      min-width: 120px;
+      appearance: none;
+      border: 0;
+      border-radius: 11px;
+      padding: 13px 16px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--accent);
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.danger { background: #33191d; color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    button.secondary { background: #1c2433; color: var(--text); border: 1px solid var(--border); }
+    .banner {
+      padding: 11px 13px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.ok { background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.45); color: #bbf7d0; }
+    .banner.err { background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; }
+    .pending-item {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 12px;
+    }
+    .small { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>PC Passkey Gate</h1>
+      <span id="statusPill" class="pill">Checking...</span>
+    </header>
+
+    <div id="banner" class="banner"></div>
+
+    <!-- Focused Approval View when opened from a push notification -->
+    <section id="approveSection" class="card" style="display:none;">
+      <div class="small" id="reqKind">APPROVAL REQUEST</div>
+      <h2 id="reqTitle">Loading request...</h2>
+      <div class="code-box" id="reqMatchCode">--</div>
+      <div class="small">Verify this 2-digit code matches your PC terminal.</div>
+      <div class="summary" id="reqSummary"></div>
+      <div class="row">
+        <button id="approveBtn">Approve with Passkey</button>
+        <button id="denyBtn" class="danger">Deny</button>
+      </div>
+      <p class="small" style="margin-top:10px;"><a href="/" style="color:#93c5fd;">Back to dashboard</a></p>
+    </section>
+
+    <!-- Main Dashboard -->
+    <div id="dashboard">
+      <section id="pendingCard" class="card" style="display:none;">
+        <h2>Pending PC Requests</h2>
+        <div id="pendingList"></div>
+      </section>
+
+      <section class="card">
+        <h2>Phone App &amp; Push Alerts</h2>
+        <p class="muted">Install this as an app on your phone so your PC can ping you directly from any network (4G/5G or different Wi-Fi).</p>
+        <div class="row">
+          <button id="installAppBtn" style="display:none;">Install App on Phone</button>
+          <button id="enablePushBtn">Enable Phone Pings</button>
+          <button id="testPingBtn" class="secondary">Test Ping</button>
+        </div>
+        <p class="small" id="pushInfo" style="margin-top:10px;"></p>
+      </section>
+
+      <section class="card">
+        <h2>Unlock PC Screen</h2>
+        <p class="muted">Remotely unlock your Ubuntu desktop lock screen using your phone's Passkey.</p>
+        <button id="unlockBtn">Unlock Screen with Passkey</button>
+      </section>
+
+      <section class="card">
+        <h2>CLI OAuth Callback Relay</h2>
+        <p class="muted">If a CLI login redirected your phone to <code>http://localhost:...</code>, copy that address-bar URL and paste it here to finish logging in on your PC.</p>
+        <label for="oauthCallbackUrl">Redirected localhost URL</label>
+        <textarea id="oauthCallbackUrl" rows="2" placeholder="http://localhost:8085/?code=...&state=..."></textarea>
+        <button id="oauthRelayBtn" class="secondary">Verify Passkey &amp; Deliver to PC</button>
+      </section>
+
+      <section class="card">
+        <h2>Pair Phone Passkey</h2>
+        <p class="muted">Run <code>passkey-pair</code> on your PC to get an 8-character pairing code, then save a Passkey in Google Password Manager / iCloud Keychain.</p>
+        <label for="pairingCode">Pairing Code</label>
+        <input id="pairingCode" type="text" autocomplete="one-time-code" placeholder="e.g. A7K9M2P4" />
+        <label for="deviceName">Device Label</label>
+        <input id="deviceName" type="text" placeholder="Pixel / iPhone" value="My Phone" />
+        <button id="pairBtn" class="secondary">Register Phone Passkey</button>
+        <p class="small" id="credInfo" style="margin-top:10px;"></p>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const banner = document.getElementById("banner");
+    function showBanner(msg, ok = true) {
+      banner.textContent = msg;
+      banner.className = "banner show " + (ok ? "ok" : "err");
+    }
+
+    function b64uToBuf(b64u) {
+      const pad = "=".repeat((4 - (b64u.length % 4)) % 4);
+      const b64 = (b64u + pad).replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out.buffer;
+    }
+
+    function bufToB64u(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    }
+
+    async function api(path, body) {
+      const res = await fetch(path, {
+        method: body === undefined ? "GET" : "POST",
+        headers: body === undefined ? {} : { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
+      return data;
+    }
+
+    let deferredInstallPrompt = null;
+    let lastPushAuthToken = null;
+    let swRegistration = null;
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById("installAppBtn").style.display = "block";
+    });
+
+    document.getElementById("installAppBtn").onclick = async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      document.getElementById("installAppBtn").style.display = "none";
+    };
+
+    async function ensureServiceWorker() {
+      if (!("serviceWorker" in navigator)) {
+        throw new Error("Service Workers require HTTPS.");
+      }
+      if (!swRegistration) {
+        swRegistration = await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
+      }
+      return swRegistration;
+    }
+
+    async function subscribePhonePush() {
+      if (!("Notification" in window) || !("PushManager" in window)) {
+        throw new Error("Push notifications are not supported in this browser (on iOS, add to Home Screen first).");
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        throw new Error("Notification permission denied.");
+      }
+      const reg = await ensureServiceWorker();
+      const { publicKey } = await api("/api/push/vapid-public-key");
+      const subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: new Uint8Array(b64uToBuf(publicKey)),
+      });
+
+      if (lastPushAuthToken) {
+        const token = lastPushAuthToken;
+        lastPushAuthToken = null;
+        await api("/api/push/subscribe", { pushAuthToken: token, subscription });
+      } else {
+        await runPasskeyAuth("push-subscribe", { subscription });
+      }
+      showBanner("Phone push alerts enabled! Your PC can now ping this phone anywhere.", true);
+      await loadStatus();
+    }
+
+    async function runPasskeyAuth(action, extra = {}) {
+      if (!window.PublicKeyCredential) {
+        throw new Error("WebAuthn Passkeys are not supported in this browser (HTTPS required).");
+      }
+      const opts = await api("/api/webauthn/auth/options", {
+        action,
+        requestId: extra.requestId,
+      });
+      const pubKey = {
+        ...opts,
+        challenge: b64uToBuf(opts.challenge),
+        allowCredentials: (opts.allowCredentials || []).map((c) => ({
+          ...c,
+          id: b64uToBuf(c.id),
+        })),
+      };
+      const cred = await navigator.credentials.get({ publicKey: pubKey });
+      if (!cred) throw new Error("Passkey prompt was canceled.");
+      return api("/api/webauthn/auth/verify", {
+        challenge: opts.challenge,
+        callbackUrl: extra.callbackUrl,
+        subscription: extra.subscription,
+        credential: {
+          id: cred.id,
+          rawId: bufToB64u(cred.rawId),
+          type: cred.type,
+          response: {
+            clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+            authenticatorData: bufToB64u(cred.response.authenticatorData),
+            signature: bufToB64u(cred.response.signature),
+            userHandle: cred.response.userHandle ? bufToB64u(cred.response.userHandle) : null,
+          },
+        },
+      });
+    }
+
+    async function loadStatus() {
+      const status = await api("/api/status");
+      const pill = document.getElementById("statusPill");
+      if (status.paired) {
+        pill.textContent = status.credentialCount + " Passkey Paired";
+        pill.className = "pill ok";
+      } else {
+        pill.textContent = "Not Paired";
+        pill.className = "pill warn";
+      }
+      const info = document.getElementById("credInfo");
+      if (status.credentials?.length) {
+        info.textContent = "Paired devices: " + status.credentials.map((c) => c.deviceName).join(", ");
+      } else {
+        info.textContent = "RP ID: " + status.rpId + " (" + status.origin + ")";
+      }
+      const pushInfo = document.getElementById("pushInfo");
+      pushInfo.textContent =
+        (status.pushSubscriptionCount || 0) +
+        " phone push subscription(s) active. On iPhone Safari, use Share -> Add to Home Screen first.";
+
+      const pendingCard = document.getElementById("pendingCard");
+      const pendingList = document.getElementById("pendingList");
+      if (status.pending?.length) {
+        pendingCard.style.display = "block";
+        pendingList.innerHTML = "";
+        for (const r of status.pending) {
+          const div = document.createElement("div");
+          div.className = "pending-item";
+          div.innerHTML = `
+            <div class="small">${r.kind.toUpperCase()} • Code ${r.matchCode}</div>
+            <div style="font-weight:600;margin:2px 0 6px;">${escapeHtml(r.title)}</div>
+            <div class="summary">${escapeHtml(r.summary)}</div>
+            <div class="row">
+              <button data-approve="${r.id}">Approve with Passkey</button>
+              <button data-deny="${r.id}" class="danger">Deny</button>
+            </div>
+          `;
+          div.querySelector("[data-approve]").onclick = async (e) => {
+            e.target.disabled = true;
+            try {
+              await runPasskeyAuth("approve", { requestId: r.id });
+              showBanner("Approved (" + r.title + ")", true);
+              await loadStatus();
+            } catch (err) {
+              showBanner(err.message, false);
+            } finally {
+              e.target.disabled = false;
+            }
+          };
+          div.querySelector("[data-deny]").onclick = async () => {
+            await api("/api/request/" + encodeURIComponent(r.id) + "/deny", {});
+            showBanner("Request denied.", true);
+            await loadStatus();
+          };
+          pendingList.appendChild(div);
+        }
+      } else {
+        pendingCard.style.display = "none";
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    async function initApprovePage() {
+      const m = location.pathname.match(/^\/approve\/([^/]+)$/);
+      if (!m) return false;
+      const requestId = decodeURIComponent(m[1]);
+      document.getElementById("approveSection").style.display = "block";
+      document.getElementById("dashboard").style.display = "none";
+      try {
+        const req = await api("/api/request/" + encodeURIComponent(requestId));
+        document.getElementById("reqKind").textContent = req.kind.toUpperCase() + " • " + req.status.toUpperCase();
+        document.getElementById("reqTitle").textContent = req.title;
+        document.getElementById("reqMatchCode").textContent = req.matchCode;
+        document.getElementById("reqSummary").textContent = req.summary;
+        if (req.status !== "pending") {
+          document.getElementById("approveBtn").disabled = true;
+          document.getElementById("denyBtn").disabled = true;
+          showBanner("This request is already " + req.status + ".", req.status === "approved");
+        }
+        const triggerApprove = async (isAuto = false) => {
+          const btn = document.getElementById("approveBtn");
+          btn.disabled = true;
+          try {
+            await runPasskeyAuth("approve", { requestId });
+            showBanner("Approved with Passkey! Your PC is proceeding.", true);
+            document.getElementById("denyBtn").disabled = true;
+          } catch (err) {
+            // If browser blocks WebAuthn without a fresh tap, quietly leave button ready
+            if (!(isAuto && err?.name === "NotAllowedError")) {
+              showBanner(err.message, false);
+            }
+            btn.disabled = false;
+          }
+        };
+        document.getElementById("approveBtn").onclick = () => triggerApprove(false);
+        document.getElementById("denyBtn").onclick = async () => {
+          await api("/api/request/" + encodeURIComponent(requestId) + "/deny", {});
+          showBanner("Denied.", true);
+          document.getElementById("approveBtn").disabled = true;
+          document.getElementById("denyBtn").disabled = true;
+        };
+        if (req.status === "pending" && new URLSearchParams(location.search).get("auto") === "1") {
+          triggerApprove(true);
+        }
+      } catch (err) {
+        showBanner(err.message, false);
+      }
+      return true;
+    }
+
+    document.getElementById("pairBtn").onclick = async (e) => {
+      const pairingCode = document.getElementById("pairingCode").value.trim();
+      const deviceName = document.getElementById("deviceName").value.trim() || "My Phone";
+      if (!pairingCode) return showBanner("Enter the pairing code from your PC terminal.", false);
+      e.target.disabled = true;
+      try {
+        const opts = await api("/api/webauthn/register/options", { pairingCode, deviceName });
+        const pubKey = {
+          ...opts,
+          challenge: b64uToBuf(opts.challenge),
+          user: { ...opts.user, id: b64uToBuf(opts.user.id) },
+          excludeCredentials: (opts.excludeCredentials || []).map((c) => ({
+            ...c,
+            id: b64uToBuf(c.id),
+          })),
+        };
+        const cred = await navigator.credentials.create({ publicKey: pubKey });
+        if (!cred) throw new Error("Passkey registration canceled.");
+        const regResult = await api("/api/webauthn/register/verify", {
+          pairingCode,
+          challenge: opts.challenge,
+          credential: {
+            id: cred.id,
+            rawId: bufToB64u(cred.rawId),
+            type: cred.type,
+            response: {
+              clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+              attestationObject: bufToB64u(cred.response.attestationObject),
+              transports: cred.response.getTransports ? cred.response.getTransports() : [],
+            },
+          },
+        });
+        lastPushAuthToken = regResult.pushAuthToken || null;
+        document.getElementById("pairingCode").value = "";
+        showBanner("Phone Passkey registered! Now tap 'Enable Phone Pings' above.", true);
+        await loadStatus();
+      } catch (err) {
+        showBanner(err.message, false);
+      } finally {
+        e.target.disabled = false;
+      }
+    };
+
+    document.getElementById("unlockBtn").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        await runPasskeyAuth("unlock");
+        showBanner("PC screen unlocked!", true);
+      } catch (err) {
+        showBanner(err.message, false);
+      } finally {
+        e.target.disabled = false;
+      }
+    };
+
+    document.getElementById("oauthRelayBtn").onclick = async (e) => {
+      const callbackUrl = document.getElementById("oauthCallbackUrl").value.trim();
+      if (!callbackUrl) return showBanner("Paste the http://localhost:... callback URL first.", false);
+      e.target.disabled = true;
+      try {
+        const out = await runPasskeyAuth("oauth-relay", { callbackUrl });
+        document.getElementById("oauthCallbackUrl").value = "";
+        showBanner("Callback delivered to PC CLI (HTTP " + out.status + ").", true);
+      } catch (err) {
+        showBanner(err.message, false);
+      } finally {
+        e.target.disabled = false;
+      }
+    };
+
+    document.getElementById("enablePushBtn").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        await subscribePhonePush();
+      } catch (err) {
+        showBanner(err.message, false);
+      } finally {
+        e.target.disabled = false;
+      }
+    };
+
+    document.getElementById("testPingBtn").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const res = await runPasskeyAuth("test-ping");
+        const okCount = (res.notifyResults || []).filter((r) => r.ok).length;
+        showBanner("Test ping sent (" + okCount + " channel(s) succeeded).", okCount > 0);
+      } catch (err) {
+        showBanner(err.message, false);
+      } finally {
+        e.target.disabled = false;
+      }
+    };
+
+    (async () => {
+      try { await ensureServiceWorker(); } catch {}
+      await loadStatus();
+      await initApprovePage();
+    })();
+  </script>
+</body>
+</html>

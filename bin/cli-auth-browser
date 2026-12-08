@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import { loadConfig } from "../src/config.mjs";
+
+const url = process.argv[2];
+if (!url) {
+  console.error("Usage: cli-auth-browser <url>");
+  process.exit(1);
+}
+
+const config = loadConfig();
+const title = process.env.CLI_AUTH_TITLE || "CLI OAuth Login";
+
+try {
+  const res = await fetch(`http://127.0.0.1:${config.localPort}/internal/request`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.internalToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      kind: "oauth",
+      title,
+      summary: `Open this URL on your phone to sign in:\n${url}`,
+      requirePaired: false,
+      wait: false,
+      metadata: { oauthUrl: url },
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    console.error("[cli-auth-browser] Failed to ping phone:", data.error || res.status);
+    process.exit(1);
+  }
+  console.log(`\n[cli-auth-ping] Sent OAuth link to your phone! (Request ${data.id})`);
+  console.log(`[cli-auth-ping] URL: ${url}\n`);
+} catch (err) {
+  console.error("[cli-auth-browser] Daemon unreachable:", err.message);
+  process.exit(1);
+}

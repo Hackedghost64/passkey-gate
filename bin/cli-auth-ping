@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "../src/config.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const browserWrapper = path.join(__dirname, "cli-auth-browser");
+const args = process.argv.slice(2);
+
+if (args.length === 0) {
+  console.error("Usage: cli-auth-ping <command> [args...]");
+  console.error("Examples:");
+  console.error("  cli-auth-ping gh auth login --web");
+  console.error("  cli-auth-ping npx -y firebase-tools@latest login --no-localhost");
+  console.error("  cli-auth-ping gcloud auth login --no-browser");
+  process.exit(1);
+}
+
+const config = loadConfig();
+const sentUrls = new Set();
+let lastCode = "";
+
+async function pingPhone(title, summary, oauthUrl) {
+  if (oauthUrl && sentUrls.has(oauthUrl)) return;
+  if (oauthUrl) sentUrls.add(oauthUrl);
+
+  try {
+    await fetch(`http://127.0.0.1:${config.localPort}/internal/request`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.internalToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        kind: "oauth",
+        title,
+        summary,
+        requirePaired: false,
+        wait: false,
+        metadata: oauthUrl ? { oauthUrl } : {},
+      }),
+    });
+    console.error("\n[cli-auth-ping] Pinged your phone with login details.");
+  } catch (err) {
+    console.error(`[cli-auth-ping] Could not ping phone (${err.message})`);
+  }
+}
+
+function inspectChunk(text) {
+  // Ignore our own cli-auth-browser log lines so we don't send a duplicate ping
+  const filtered = text
+    .split(/\r?\n/)
+    .filter((l) => !l.startsWith("[cli-auth-ping]") && !l.startsWith("[cli-auth-browser]"))
+    .join("\n");
+  if (!filtered.trim()) return;
+
+  const codeMatch = filtered.match(/\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/);
+  if (codeMatch) {
+    lastCode = codeMatch[1];
+  }
+  const urlMatches = filtered.match(/https:\/\/[^\s"'<>]+/g) || [];
+  for (const url of urlMatches) {
+    if (
+      /login|oauth|auth|device|activate|consent|accounts\.google\.com|github\.com/i.test(
+        url
+      )
+    ) {
+      const codeNote = lastCode ? `\nDevice Code: ${lastCode}` : "";
+      pingPhone(
+        `CLI Login: ${args[0]}`,
+        `Tap to sign in on your phone:${codeNote}\n${url}`,
+        url
+      );
+    }
+  }
+}
+
+const child = spawn(args[0], args.slice(1), {
+  stdio: ["inherit", "pipe", "pipe"],
+  env: {
+    ...process.env,
+    BROWSER: browserWrapper,
+    CLI_AUTH_TITLE: `CLI Login: ${args[0]}`,
+  },
+});
+
+child.stdout.on("data", (chunk) => {
+  process.stdout.write(chunk);
+  inspectChunk(chunk.toString("utf8"));
+});
+
+child.stderr.on("data", (chunk) => {
+  process.stderr.write(chunk);
+  inspectChunk(chunk.toString("utf8"));
+});
+
+child.on("exit", (code, signal) => {
+  if (signal) process.kill(process.pid, signal);
+  process.exit(code ?? 1);
+});

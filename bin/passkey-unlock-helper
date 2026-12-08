@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Dedicated single-purpose root helper invoked ONLY via sudoers NOPASSWD
+# after Passkey Gate verifies a WebAuthn signature on the phone.
+TARGET_USER="${1:-${PASSKEY_GATE_USER:-divyam}}"
+
+if ! command -v loginctl >/dev/null 2>&1; then
+  echo "loginctl not found" >&2
+  exit 1
+fi
+
+unlocked=0
+while read -r sid uid user seat tty _; do
+  if [ "$user" = "$TARGET_USER" ] && [ -n "$sid" ]; then
+    stype="$(loginctl show-session "$sid" -p Type --value 2>/dev/null || true)"
+    if [ "$stype" = "wayland" ] || [ "$stype" = "x11" ] || [ -n "$seat" ]; then
+      loginctl unlock-session "$sid"
+      unlocked=1
+    fi
+  fi
+done < <(loginctl list-sessions --no-legend 2>/dev/null || true)
+
+if [ "$unlocked" -eq 0 ]; then
+  echo "No active graphical session found for user $TARGET_USER" >&2
+  exit 1
+fi
+
+echo "Unlocked session(s) for $TARGET_USER"

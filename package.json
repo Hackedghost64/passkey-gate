@@ -1,0 +1,13 @@
+{
+  "name": "passkey-gate",
+  "version": "1.0.0",
+  "description": "Phone Passkey (WebAuthn) + Push Notification authentication gate for CLI OAuth logins, Linux sudo, and remote screen unlock.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

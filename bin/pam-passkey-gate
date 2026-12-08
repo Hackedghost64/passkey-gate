@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+import { loadConfig } from "../src/config.mjs";
+
+// Load config (when invoked by root via pam_exec, PASSKEY_GATE_DATA_DIR or .env provides token & user)
+const config = loadConfig();
+const pamUser = process.env.PAM_USER || "";
+const pamService = process.env.PAM_SERVICE || "sudo";
+const pamTty = process.env.PAM_TTY || "";
+const pamRhost = process.env.PAM_RHOST || "local";
+
+// Only handle the configured user; otherwise fall back immediately to normal PAM auth
+if (pamUser && config.allowedUser && pamUser !== config.allowedUser) {
+  process.exit(1);
+}
+
+const baseUrl = `http://127.0.0.1:${config.localPort}`;
+const headers = {
+  Authorization: `Bearer ${config.internalToken}`,
+  "Content-Type": "application/json",
+};
+
+try {
+  // Fast pre-check so we never delay sudo if daemon isn't running or phone isn't paired
+  const healthRes = await fetch(`${baseUrl}/internal/health`, {
+    headers: { Authorization: `Bearer ${config.internalToken}` },
+    signal: AbortSignal.timeout(1500),
+  });
+  if (!healthRes.ok) process.exit(1);
+  const health = await healthRes.json();
+  if (!health.paired) process.exit(1);
+
+  const summary = [
+    `Service: ${pamService}`,
+    `User: ${pamUser || config.allowedUser}`,
+    `TTY: ${pamTty || "none"}`,
+    `Host: ${pamRhost}`,
+  ].join("\n");
+
+  // Create request without waiting first so we can print the 2-digit match code to PAM stdout
+  const createRes = await fetch(`${baseUrl}/internal/request`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      kind: "sudo",
+      title: `Approve ${pamService} on PC`,
+      summary,
+      ttlSec: config.approvalTimeoutSec,
+      wait: false,
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!createRes.ok) process.exit(1);
+  const created = await createRes.json();
+
+  console.log(
+    `[passkey-gate] Phone ping sent! Approve on phone [Match Code: ${created.matchCode}] (or Ctrl+C for password)...`
+  );
+
+  const waitRes = await fetch(
+    `${baseUrl}/internal/request/${encodeURIComponent(created.id)}/wait`,
+    {
+      headers: { Authorization: `Bearer ${config.internalToken}` },
+      signal: AbortSignal.timeout((config.approvalTimeoutSec + 10) * 1000),
+    }
+  );
+
+  if (!waitRes.ok) process.exit(1);
+  const outcome = await waitRes.json();
+  if (outcome.status === "approved") {
+    console.log("[passkey-gate] Passkey verified on phone.");
+    process.exit(0);
+  }
+  console.log(`[passkey-gate] Not approved (${outcome.status}); falling back to password.`);
+  process.exit(1);
+} catch {
+  // Fall back cleanly to standard PAM password authentication
+  process.exit(1);
+}

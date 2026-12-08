@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+import { loadConfig } from "../src/config.mjs";
+
+const config = loadConfig();
+
+async function requestPairingCode() {
+  let lastErr;
+  for (let i = 0; i < 20; i++) {
+    try {
+      return await fetch(`http://127.0.0.1:${config.localPort}/internal/pairing-code`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.internalToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ttlSec: 0 }),
+      });
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  throw lastErr;
+}
+
+const res = await requestPairingCode();
+
+if (!res.ok) {
+  const err = await res.text();
+  console.error("Failed to generate pairing code:", err);
+  process.exit(1);
+}
+
+const data = await res.json();
+console.log("\n=== Phone Passkey Pairing ===");
+console.log("Pairing Code :", data.code);
+console.log(
+  "Expires      :",
+  data.expiresAt ? new Date(data.expiresAt).toLocaleString() : "Never (valid until used)"
+);
+console.log("Open on Phone:", data.setupUrl || `https://<your-domain>/ (local port ${config.publicPort})`);
+console.log("=============================\n");
